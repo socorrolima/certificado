@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Emissão de Certificados — SNAS/MDS</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  body { background: #f4f6f9; font-family: 'Segoe UI', Arial, sans-serif; }
+  .header { background: #003580; color: #fff; padding: 18px 32px; }
+  .card { border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,.08); border: none; }
+  #preview-wrap { border: 2px solid #e5e7eb; border-radius: 8px; overflow: hidden; background: #eee; }
+  #canvas-cert { width: 100%; height: auto; display: block; }
+</style>
+</head>
+<body>
+
+<div class="header d-flex align-items-center gap-3">
+  <div>
+    <div class="fw-bold" style="font-size:1.2rem">🏛️ SNAS / MDS</div>
+    <div style="font-size:.82rem;opacity:.82">Secretaria Nacional de Assistência Social</div>
+  </div>
+  <span class="badge ms-auto" style="background:#1a7a3c;font-size:.8rem">GOV.BR</span>
+</div>
+
+<div class="container py-4" style="max-width:800px">
+
+  <div class="card p-4 mb-4">
+    <h5 class="fw-bold text-primary mb-1">📄 Emissão de Certificado</h5>
+    <p class="text-muted small mb-4">Digite seu nome completo e selecione o evento.</p>
+
+    <div class="mb-3">
+      <label class="form-label fw-semibold">Nome completo</label>
+      <input type="text" id="inp-nome" class="form-control"
+             placeholder="Ex: João Silva"
+             onkeydown="if(event.key==='Enter') buscar()"/>
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label fw-semibold">Evento</label>
+      <select id="sel-evento" class="form-select">
+        <option value="">Carregando eventos...</option>
+      </select>
+    </div>
+
+    <button class="btn btn-primary w-100 fw-bold py-2" onclick="buscar()">
+      🎓 Gerar Certificado
+    </button>
+    <div id="msg" class="mt-3" style="display:none"></div>
+  </div>
+
+  <div class="card p-4" id="area-preview" style="display:none">
+    <h5 class="fw-bold text-primary mb-3">🖼️ Pré-visualização</h5>
+    <div id="preview-wrap">
+      <canvas id="canvas-cert"></canvas>
+    </div>
+    <div id="qr-wrap" class="text-center mt-3" style="display:none">
+      <p class="small text-muted mb-1">QR Code de validação</p>
+      <div id="qr"></div>
+    </div>
+    <div class="d-flex gap-2 mt-3 flex-wrap">
+      <button class="btn btn-success fw-bold" onclick="baixarPDF()">⬇️ Baixar PDF</button>
+      <button class="btn btn-outline-primary fw-bold" onclick="limpar()">🔄 Nova consulta</button>
+    </div>
+    <div id="cert-codigo" class="mt-2 text-muted small"></div>
+  </div>
+
+</div>
+
+<script>
+const API = '';
+let dadosCert = null;
+
+/* ── Carrega eventos ── */
+async function carregarEventos() {
+  try {
+    const r   = await fetch(API + '/api/publico/eventos');
+    const evs = await r.json();
+    const sel = document.getElementById('sel-evento');
+    sel.innerHTML = '<option value="">— Selecione o evento —</option>';
+    evs.forEach(ev => {
+      sel.innerHTML += `<option value="${ev.id}">${ev.nome_evento} — ${ev.cidade}</option>`;
+    });
+  } catch(e) {
+    document.getElementById('sel-evento').innerHTML = '<option>Erro ao carregar eventos</option>';
+  }
+}
+
+/* ── Busca participante ── */
+async function buscar() {
+  const nome = document.getElementById('inp-nome').value.trim();
+  const eid  = document.getElementById('sel-evento').value;
+  if (!nome) { mostrarMsg('⚠️ Digite seu nome completo.', 'warning'); return; }
+  if (!eid)  { mostrarMsg('⚠️ Selecione um evento.', 'warning'); return; }
+
+  mostrarMsg('⏳ Buscando...', 'info');
+  try {
+    const r = await fetch(API + '/api/publico/buscar', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ nome, evento_id: parseInt(eid) })
+    });
+    const d = await r.json();
+    if (!d.encontrado) {
+      mostrarMsg('❌ ' + d.mensagem, 'danger');
+      document.getElementById('area-preview').style.display = 'none';
+      return;
+    }
+    dadosCert = d;
+    mostrarMsg('⏳ Gerando certificado...', 'info');
+    await renderizar(d);
+  } catch(e) {
+    mostrarMsg('❌ Erro de conexão com o servidor.', 'danger');
+  }
+}
+
+/* ── Carrega imagem de src (base64 ou URL) ── */
+function loadImg(src) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload  = () => res(img);
+    img.onerror = () => rej(new Error('Erro ao carregar imagem'));
+    img.src = src;
+  });
+}
+
+/* ── Renderiza certificado no canvas ── */
+async function renderizar(d) {
+  const canvas = document.getElementById('canvas-cert');
+  const ctx    = canvas.getContext('2d');
+
+  // Usa base64 enviado pelo backend — sem CORS
+  let tmpl = null;
+  if (d.template_b64) {
+    try {
+      tmpl = await loadImg(d.template_b64);
+    } catch(e) {
+      console.warn('Falha ao carregar template base64:', e);
+    }
+  }
+  if (!tmpl) {
+    tmpl = await demoImg();
+  }
+
+  const W = tmpl.naturalWidth;
+  const H = tmpl.naturalHeight;
+
+  canvas.width  = W;
+  canvas.height = H;
+
+  // Fundo branco
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  // Desenha template
+  ctx.drawImage(tmpl, 0, 0, W, H);
+
+  // ── Texto do certificado ──────────────────────────────
+  const linhas  = (d.texto_gerado || '').split('\n').filter(l => l.trim());
+  const szTexto = Math.round(W * 0.022);
+  const lhTexto = szTexto * 1.6;
+  const yInicio = H * 0.40;
+
+  ctx.save();
+  ctx.font         = `bold ${szTexto}px Arial, sans-serif`;
+  ctx.fillStyle    = '#1a1a1a';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor  = 'rgba(255,255,255,0.9)';
+  ctx.shadowBlur   = 6;
+  linhas.forEach((linha, i) => {
+    ctx.fillText(linha, W / 2, yInicio + i * lhTexto);
+  });
+  ctx.restore();
+
+  // ── Assinatura ────────────────────────────────────────
+  const yAssim    = H * 0.72;
+  const largLinha = W * 0.20;
+
+  ctx.save();
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth   = Math.round(W * 0.001);
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - largLinha, yAssim);
+  ctx.lineTo(W / 2 + largLinha, yAssim);
+  ctx.stroke();
+  ctx.restore();
+
+  const szAssim = Math.round(W * 0.017);
+  ctx.save();
+  ctx.font         = `bold ${szAssim}px Arial, sans-serif`;
+  ctx.fillStyle    = '#1a1a1a';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor  = 'rgba(255,255,255,0.9)';
+  ctx.shadowBlur   = 4;
+  ctx.fillText('Elias de Souza Oliveira', W / 2, yAssim + szAssim * 1.2);
+  ctx.restore();
+
+  // ── Cargo ─────────────────────────────────────────────
+  const szCargo = Math.round(W * 0.013);
+  const yCargo  = yAssim + szAssim * 3.0;
+  ctx.save();
+  ctx.font         = `${szCargo}px Arial, sans-serif`;
+  ctx.fillStyle    = '#333';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor  = 'rgba(255,255,255,0.9)';
+  ctx.shadowBlur   = 3;
+  ctx.fillText('Diretor de Departamento de Proteção Social Básica', W / 2, yCargo);
+  ctx.fillText('da Secretaria Nacional de Assistência Social', W / 2, yCargo + szCargo * 1.6);
+  ctx.restore();
+
+  // ── Exibe preview ─────────────────────────────────────
+  document.getElementById('area-preview').style.display = 'block';
+  document.getElementById('area-preview').scrollIntoView({ behavior: 'smooth' });
+  document.getElementById('cert-codigo').innerHTML =
+    'Código: <strong>' + d.codigo + '</strong>';
+
+  // QR Code
+  const qw = document.getElementById('qr-wrap');
+  qw.style.display = 'block';
+  document.getElementById('qr').innerHTML = '';
+  new QRCode(document.getElementById('qr'), {
+    text:   window.location.origin + '/validar/' + d.hash_validacao,
+    width:  120, height: 120
+  });
+
+  mostrarMsg('✅ Certificado gerado para: ' + d.nome_participante, 'success');
+}
+
+/* ── Template demo ── */
+async function demoImg() {
+  const W = 2480, H = 1754;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#eef2ff'); g.addColorStop(1, '#dbeafe');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#003580'; ctx.lineWidth = 28;
+  ctx.strokeRect(36, 36, W - 72, H - 72);
+  ctx.strokeStyle = '#1a56db'; ctx.lineWidth = 8;
+  ctx.strokeRect(66, 66, W - 132, H - 132);
+  ctx.fillStyle = '#003580'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.font = 'bold 72px Arial';
+  ctx.fillText('MINISTÉRIO DO DESENVOLVIMENTO E ASSISTÊNCIA SOCIAL', W / 2, 140);
+  ctx.font = 'bold 150px Georgia, serif';
+  ctx.fillText('CERTIFICADO', W / 2, 360);
+  ctx.fillStyle = '#1a56db'; ctx.fillRect(280, 560, W - 560, 6);
+  ctx.fillStyle = '#003580'; ctx.fillRect(W / 2 - 320, H - 220, 640, 4);
+  ctx.font = '44px Arial'; ctx.fillStyle = '#6b7280';
+  ctx.fillText('Brasília — 2026', W / 2, H - 160);
+  const img = new Image();
+  img.src = c.toDataURL('image/png');
+  return new Promise(res => { img.onload = () => res(img); });
+}
+
+/* ── Download PDF ── */
+function baixarPDF() {
+  if (!dadosCert) return;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  doc.addImage(
+    document.getElementById('canvas-cert').toDataURL('image/png', 1.0),
+    'PNG', 0, 0, 297, 210
+  );
+  doc.save('Certificado_' + dadosCert.nome_participante.replace(/\s+/g, '_') + '.pdf');
+}
+
+function mostrarMsg(txt, tipo) {
+  const el = document.getElementById('msg');
+  el.className = 'alert alert-' + tipo + ' py-2 small';
+  el.textContent = txt;
+  el.style.display = 'block';
+}
+
+function limpar() {
+  document.getElementById('inp-nome').value   = '';
+  document.getElementById('sel-evento').value = '';
+  document.getElementById('area-preview').style.display = 'none';
+  document.getElementById('msg').style.display = 'none';
+  dadosCert = null;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+carregarEventos();
+</script>
+</body>
+</html>

@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Admin — Certificados SNAS/MDS</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+<style>
+  body { background: #f4f6f9; font-family: 'Segoe UI', Arial, sans-serif; }
+  .sidebar { width: 220px; min-height: 100vh; background: #003580; color: #fff; padding: 20px 0; flex-shrink: 0; }
+  .sidebar a { display: block; padding: 10px 20px; color: rgba(255,255,255,.8); text-decoration: none; font-size: .88rem; cursor: pointer; }
+  .sidebar a:hover { background: rgba(255,255,255,.1); color: #fff; }
+  .main { flex: 1; padding: 28px; overflow-y: auto; }
+  #login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  #app { display: none; }
+  .card { border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,.07); border: none; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-wrap">
+  <div class="card p-4" style="width:360px">
+    <div class="text-center mb-4">
+      <div style="font-size:2.5rem">🏛️</div>
+      <h5 class="fw-bold text-primary">SNAS / MDS</h5>
+      <p class="text-muted small">Área Administrativa</p>
+    </div>
+    <div class="mb-3">
+      <label class="form-label fw-semibold">E-mail</label>
+      <input type="email" id="l-email" class="form-control" value="admin@mds.gov.br"/>
+    </div>
+    <div class="mb-3">
+      <label class="form-label fw-semibold">Senha</label>
+      <input type="password" id="l-senha" class="form-control" value="admin123"
+             onkeydown="if(event.key==='Enter') login()"/>
+    </div>
+    <button class="btn btn-primary w-100 fw-bold" onclick="login()">Entrar</button>
+    <div id="l-err" class="alert alert-danger small mt-3" style="display:none"></div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app" class="d-flex" style="min-height:100vh">
+  <div class="sidebar">
+    <div class="px-4 mb-4">
+      <div class="fw-bold">🏛️ SNAS/MDS</div>
+      <div style="font-size:.72rem;opacity:.7">Certificados</div>
+    </div>
+    <a onclick="sec('eventos')">📅 Eventos</a>
+    <a onclick="sec('novo')">➕ Novo Evento</a>
+    <a onclick="sec('logs')">📋 Logs</a>
+    <hr style="border-color:rgba(255,255,255,.2);margin:12px 16px"/>
+    <a onclick="logout()" style="color:rgba(255,100,100,.8)">🚪 Sair</a>
+  </div>
+
+  <div class="main">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+      <h5 class="fw-bold mb-0" id="titulo">Eventos</h5>
+      <span class="badge bg-primary" id="adm-nome"></span>
+    </div>
+
+    <!-- LISTA DE EVENTOS -->
+    <div id="s-eventos">
+      <button class="btn btn-sm btn-outline-primary mb-3" onclick="loadEvs()">🔄 Atualizar</button>
+      <div id="lista-evs"></div>
+    </div>
+
+    <!-- NOVO EVENTO -->
+    <div id="s-novo" style="display:none">
+      <div class="card p-4" style="max-width:700px">
+        <h6 class="fw-bold mb-3">Dados do Evento</h6>
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label fw-semibold">Nome do Evento *</label>
+            <input type="text" id="e-nome" class="form-control" placeholder="Ex: Encontro Regional Belém/PA"/>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Cidade *</label>
+            <input type="text" id="e-cidade" class="form-control"/>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Período *</label>
+            <input type="text" id="e-periodo" class="form-control" placeholder="20 a 22 de maio de 2026"/>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Carga Horária *</label>
+            <input type="text" id="e-carga" class="form-control" placeholder="24 horas"/>
+          </div>
+          <div class="col-12">
+            <label class="form-label fw-semibold">Texto do Certificado *</label>
+            <small class="text-muted d-block mb-1">
+              Placeholders: <code>{Nome}</code> <code>{Municipio}</code> <code>{Cidade}</code> <code>{Data}</code> <code>{Carga_Horaria}</code>
+            </small>
+            <textarea id="e-texto" class="form-control" rows="5"
+              placeholder="Certificamos que {Nome}, representante do Município de {Municipio}, participou do evento realizado em {Cidade} no período de {Data}, com carga horária de {Carga_Horaria}."></textarea>
+          </div>
+        </div>
+        <button class="btn btn-primary mt-3 fw-bold" onclick="criarEv()">💾 Salvar Evento</button>
+        <div id="e-msg" class="mt-2" style="display:none"></div>
+      </div>
+    </div>
+
+    <!-- LOGS -->
+    <div id="s-logs" style="display:none">
+      <div class="card p-4">
+        <h6 class="fw-bold mb-3">Logs de Auditoria</h6>
+        <div id="lista-logs" class="small"></div>
+      </div>
+    </div>
+
+    <!-- EDITAR EVENTO -->
+    <div id="s-editar" style="display:none">
+      <div class="card p-4" style="max-width:700px">
+        <h6 class="fw-bold mb-3">✏️ Editar Evento</h6>
+        <input type="hidden" id="ed-id"/>
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label fw-semibold">Nome do Evento *</label>
+            <input type="text" id="ed-nome" class="form-control"/>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Cidade *</label>
+            <input type="text" id="ed-cidade" class="form-control"/>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Período *</label>
+            <input type="text" id="ed-periodo" class="form-control"/>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Carga Horária *</label>
+            <input type="text" id="ed-carga" class="form-control"/>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Status</label>
+            <select id="ed-status" class="form-select">
+              <option value="ativo">Ativo</option>
+              <option value="inativo">Inativo</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label fw-semibold">Texto do Certificado *</label>
+            <small class="text-muted d-block mb-1">
+              Placeholders: <code>{Nome}</code> <code>{Municipio}</code> <code>{Cidade}</code> <code>{Data}</code> <code>{Carga_Horaria}</code>
+            </small>
+            <textarea id="ed-texto" class="form-control" rows="6"></textarea>
+          </div>
+        </div>
+        <div class="d-flex gap-2 mt-3">
+          <button class="btn btn-primary fw-bold" onclick="salvarEdicao()">💾 Salvar Alterações</button>
+          <button class="btn btn-outline-secondary" onclick="sec('eventos')">Cancelar</button>
+        </div>
+        <div id="ed-msg" class="mt-2" style="display:none"></div>
+      </div>
+    </div>
+
+    <!-- GERENCIAR UPLOADS -->
+    <div id="s-uploads" style="display:none">
+      <div class="card p-4" style="max-width:700px">
+        <h6 class="fw-bold mb-3" id="up-titulo">Gerenciar Evento</h6>
+        <input type="hidden" id="up-id"/>
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">📋 Planilha de Participantes</label>
+            <small class="text-muted d-block mb-1">Formatos: .xlsx, .xls, .csv — coluna obrigatória: Nome</small>
+            <input type="file" id="f-plan" class="form-control" accept=".xlsx,.xls,.csv"/>
+            <button class="btn btn-outline-primary btn-sm mt-2 w-100" onclick="upPlan()">
+              📤 Enviar Planilha
+            </button>
+            <div id="m-plan" class="small mt-1"></div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">🖼️ Template do Certificado</label>
+            <small class="text-muted d-block mb-1">Formatos: .png, .jpg — orientação paisagem</small>
+            <input type="file" id="f-tmpl" class="form-control" accept=".png,.jpg,.jpeg"/>
+            <button class="btn btn-outline-success btn-sm mt-2 w-100" onclick="upTmpl()">
+              🖼️ Enviar Template
+            </button>
+            <div id="m-tmpl" class="small mt-1"></div>
+          </div>
+        </div>
+        <div id="lista-parts"></div>
+        <button class="btn btn-outline-secondary btn-sm mt-3" onclick="sec('eventos')">← Voltar</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const API = '';
+let tok  = localStorage.getItem('ctk') || '';
+let admN = localStorage.getItem('can') || '';
+
+if (tok) { showApp(); loadEvs(); }
+
+/* ── AUTH ── */
+async function login() {
+  const fd = new URLSearchParams();
+  fd.append('username', document.getElementById('l-email').value);
+  fd.append('password', document.getElementById('l-senha').value);
+  try {
+    const r = await fetch(API + '/api/auth/login', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok) {
+      document.getElementById('l-err').textContent = d.detail;
+      document.getElementById('l-err').style.display = 'block';
+      return;
+    }
+    tok = d.access_token; admN = d.admin_nome;
+    localStorage.setItem('ctk', tok);
+    localStorage.setItem('can', admN);
+    showApp(); loadEvs();
+  } catch(e) {
+    document.getElementById('l-err').textContent = 'Erro de conexão.';
+    document.getElementById('l-err').style.display = 'block';
+  }
+}
+
+function showApp() {
+  document.getElementById('login-wrap').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  document.getElementById('adm-nome').textContent = admN;
+}
+
+function logout() {
+  tok = ''; localStorage.removeItem('ctk'); localStorage.removeItem('can');
+  document.getElementById('login-wrap').style.display = 'flex';
+  document.getElementById('app').style.display = 'none';
+}
+
+async function req(url, opts = {}) {
+  opts.headers = { ...(opts.headers || {}), 'Authorization': 'Bearer ' + tok };
+  const r = await fetch(API + url, opts);
+  if (r.status === 401) { logout(); return null; }
+  return r;
+}
+
+/* ── NAVEGAÇÃO ── */
+function sec(s) {
+  ['eventos','novo','logs','editar','uploads'].forEach(x =>
+    document.getElementById('s-' + x).style.display = 'none'
+  );
+  document.getElementById('s-' + s).style.display = 'block';
+  const titulos = {
+    eventos: 'Eventos', novo: 'Novo Evento',
+    logs: 'Logs', editar: 'Editar Evento', uploads: 'Gerenciar Arquivos'
+  };
+  document.getElementById('titulo').textContent = titulos[s] || s;
+  if (s === 'logs') loadLogs();
+  if (s === 'eventos') loadEvs();
+}
+
+/* ── LISTAR EVENTOS ── */
+async function loadEvs() {
+  const r = await req('/api/admin/eventos');
+  if (!r) return;
+  const evs = await r.json();
+  const el  = document.getElementById('lista-evs');
+  if (!evs.length) {
+    el.innerHTML = '<p class="text-muted">Nenhum evento cadastrado. Clique em "Novo Evento" para começar.</p>';
+    return;
+  }
+  el.innerHTML = evs.map(ev => `
+    <div class="card p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-start">
+        <div style="flex:1">
+          <div class="fw-bold">${ev.nome_evento}</div>
+          <div class="text-muted small">${ev.cidade} · ${ev.periodo} · ${ev.carga_horaria}</div>
+          <div class="mt-2 small text-muted" style="max-height:40px;overflow:hidden">
+            ${ev.texto_certificado ? ev.texto_certificado.substring(0,120) + '...' : '<span class="text-danger">⚠️ Sem texto cadastrado</span>'}
+          </div>
+          <div class="mt-2">
+            <span class="badge me-1" style="background:${ev.status==='ativo'?'#dcfce7':'#fee2e2'};color:${ev.status==='ativo'?'#15803d':'#dc2626'}">${ev.status}</span>
+            <span class="badge bg-light text-dark me-1">👥 ${ev.total_participantes} participantes</span>
+            <span class="badge bg-light text-dark">📄 ${ev.total_certificados} certificados</span>
+          </div>
+        </div>
+        <div class="d-flex flex-column gap-1 ms-2">
+          <button class="btn btn-sm btn-outline-primary" onclick="abrirEdicao(${ev.id})">✏️ Editar</button>
+          <button class="btn btn-sm btn-outline-success" onclick="abrirUploads(${ev.id}, '${ev.nome_evento.replace(/'/g,"\\'")}')">📁 Arquivos</button>
+          <button class="btn btn-sm btn-outline-danger" onclick="delEv(${ev.id})">🗑️</button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+/* ── CRIAR EVENTO ── */
+async function criarEv() {
+  const body = {
+    nome_evento:       document.getElementById('e-nome').value,
+    cidade:            document.getElementById('e-cidade').value,
+    periodo:           document.getElementById('e-periodo').value,
+    carga_horaria:     document.getElementById('e-carga').value,
+    texto_certificado: document.getElementById('e-texto').value,
+  };
+  if (!body.nome_evento || !body.cidade || !body.texto_certificado) {
+    evMsg('e-msg', '⚠️ Preencha todos os campos obrigatórios incluindo o Texto do Certificado.', 'warning');
+    return;
+  }
+  const r = await req('/api/admin/eventos', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(body)
+  });
+  if (!r) return;
+  const d = await r.json();
+  if (r.ok) {
+    evMsg('e-msg', '✅ Evento criado! Agora vá em "Arquivos" para enviar a planilha e o template.', 'success');
+    // Limpa campos
+    ['e-nome','e-cidade','e-periodo','e-carga','e-texto'].forEach(id =>
+      document.getElementById(id).value = ''
+    );
+    setTimeout(() => sec('eventos'), 2000);
+  } else {
+    evMsg('e-msg', '❌ ' + (d.detail || 'Erro ao criar evento.'), 'danger');
+  }
+}
+
+/* ── EDITAR EVENTO ── */
+async function abrirEdicao(id) {
+  const r = await req('/api/admin/eventos');
+  if (!r) return;
+  const evs = await r.json();
+  const ev  = evs.find(e => e.id === id);
+  if (!ev) return;
+
+  document.getElementById('ed-id').value     = ev.id;
+  document.getElementById('ed-nome').value   = ev.nome_evento;
+  document.getElementById('ed-cidade').value = ev.cidade;
+  document.getElementById('ed-periodo').value = ev.periodo;
+  document.getElementById('ed-carga').value  = ev.carga_horaria;
+  document.getElementById('ed-status').value = ev.status;
+  document.getElementById('ed-texto').value  = ev.texto_certificado;
+  document.getElementById('ed-msg').style.display = 'none';
+
+  sec('editar');
+}
+
+async function salvarEdicao() {
+  const id   = document.getElementById('ed-id').value;
+  const body = {
+    nome_evento:       document.getElementById('ed-nome').value,
+    cidade:            document.getElementById('ed-cidade').value,
+    periodo:           document.getElementById('ed-periodo').value,
+    carga_horaria:     document.getElementById('ed-carga').value,
+    texto_certificado: document.getElementById('ed-texto').value,
+    status:            document.getElementById('ed-status').value,
+  };
+  if (!body.texto_certificado) {
+    evMsg('ed-msg', '⚠️ O texto do certificado é obrigatório.', 'warning');
+    return;
+  }
+  const r = await req('/api/admin/eventos/' + id, {
+    method:  'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(body)
+  });
+  if (!r) return;
+  const d = await r.json();
+  if (r.ok) {
+    evMsg('ed-msg', '✅ Evento atualizado com sucesso!', 'success');
+    setTimeout(() => sec('eventos'), 1500);
+  } else {
+    evMsg('ed-msg', '❌ ' + (d.detail || 'Erro ao salvar.'), 'danger');
+  }
+}
+
+/* ── UPLOADS ── */
+function abrirUploads(id, nome) {
+  document.getElementById('up-id').value = id;
+  document.getElementById('up-titulo').textContent = '📁 Arquivos: ' + nome;
+  document.getElementById('m-plan').textContent = '';
+  document.getElementById('m-tmpl').textContent = '';
+  document.getElementById('lista-parts').innerHTML = '';
+  sec('uploads');
+  loadParticipantes(id);
+}
+
+async function upPlan() {
+  const id = document.getElementById('up-id').value;
+  const f  = document.getElementById('f-plan').files[0];
+  if (!f || !id) return;
+  const fd = new FormData(); fd.append('arquivo', f);
+  const r  = await req('/api/admin/eventos/' + id + '/planilha', { method: 'POST', body: fd });
+  if (!r) return;
+  const d  = await r.json();
+  const el = document.getElementById('m-plan');
+  if (r.ok) {
+    el.style.color = 'green';
+    el.textContent = '✅ ' + d.importados + ' participantes importados.' +
+      (d.duplicatas && d.duplicatas.length ? ' Duplicatas: ' + d.duplicatas.join(', ') : '');
+    loadParticipantes(id);
+    loadEvs();
+  } else {
+    el.style.color = 'red';
+    el.textContent = '❌ ' + (d.detail || 'Erro ao importar.');
+  }
+}
+
+async function upTmpl() {
+  const id = document.getElementById('up-id').value;
+  const f  = document.getElementById('f-tmpl').files[0];
+  if (!f || !id) return;
+  const fd = new FormData(); fd.append('arquivo', f);
+  const r  = await req('/api/admin/eventos/' + id + '/template', { method: 'POST', body: fd });
+  if (!r) return;
+  const d  = await r.json();
+  const el = document.getElementById('m-tmpl');
+  el.style.color = r.ok ? 'green' : 'red';
+  el.textContent = r.ok ? '✅ Template enviado com sucesso!' : '❌ ' + (d.detail || 'Erro.');
+}
+
+async function loadParticipantes(id) {
+  const r = await req('/api/admin/eventos/' + id + '/participantes');
+  if (!r) return;
+  const ps = await r.json();
+  const el = document.getElementById('lista-parts');
+  if (!ps.length) {
+    el.innerHTML = '<p class="text-muted small mt-2">Nenhum participante importado ainda.</p>';
+    return;
+  }
+  el.innerHTML = `
+    <p class="small fw-semibold mt-3 mb-1">👥 ${ps.length} participantes importados:</p>
+    <div style="max-height:200px;overflow-y:auto;font-size:.82rem;border:1px solid #e5e7eb;border-radius:8px;padding:8px">
+      ${ps.map(p => `<div class="border-bottom py-1">${p.nome}${p.municipio ? ' — ' + p.municipio : ''}</div>`).join('')}
+    </div>`;
+}
+
+/* ── EXCLUIR ── */
+async function delEv(id) {
+  if (!confirm('Excluir este evento e todos os participantes?')) return;
+  const r = await req('/api/admin/eventos/' + id, { method: 'DELETE' });
+  if (r && r.ok) loadEvs();
+}
+
+/* ── LOGS ── */
+async function loadLogs() {
+  const r = await req('/api/admin/logs');
+  if (!r) return;
+  const logs = await r.json();
+  document.getElementById('lista-logs').innerHTML = logs.length
+    ? logs.map(l => `
+        <div class="border-bottom py-2">
+          <span class="badge bg-secondary me-2">${l.acao}</span>
+          ${l.descricao || ''}
+          <span class="text-muted float-end">${l.em}</span>
+        </div>`).join('')
+    : '<p class="text-muted">Nenhum log registrado.</p>';
+}
+
+/* ── UTILS ── */
+function evMsg(id, txt, tipo) {
+  const el = document.getElementById(id);
+  el.className = 'alert alert-' + tipo + ' small py-2 mt-2';
+  el.textContent = txt;
+  el.style.display = 'block';
+}
+</script>
+</body>
+</html>
